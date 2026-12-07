@@ -70,7 +70,7 @@ class ImageProcessor:
         """
         Download the image from the HTTP URL and return its data.
         """
-        response = requests.get(url, headers=REQUEST_HEADERS.copy())
+        response = requests.get(url, headers=REQUEST_HEADERS.copy(), timeout=(5, 15))
         if response.status_code != 200:
             raise ValueError(
                 f"HTTP request failed with status code {response.status_code}"

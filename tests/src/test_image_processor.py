@@ -80,3 +80,20 @@ def test_image_from_uri_http(monkeypatch, url, passes):
     
     with pytest.raises(Exception):
         ImageProcessor._image_from_uri(url, '')
+
+
+def test_remote_image_applies_connect_and_read_timeouts(monkeypatch, tmp_path):
+    import requests
+
+    from file2txt.image_processor import LoadImageException
+
+    def stalled_request(url, *, headers, timeout):
+        assert url == "https://example.test/article-image.png"
+        assert headers["User-Agent"]
+        assert timeout == (5, 15)
+        raise requests.ReadTimeout("timed out")
+
+    monkeypatch.setattr(requests, "get", stalled_request)
+    with pytest.raises(LoadImageException) as error:
+        ImageProcessor._image_from_uri("https://example.test/article-image.png", tmp_path)
+    assert isinstance(error.value.__cause__, requests.ReadTimeout)

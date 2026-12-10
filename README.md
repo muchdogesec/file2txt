@@ -568,10 +568,6 @@ However, it is not always perfect. As a general rule, the cleaner the styling fo
 
 This does not apply to images (see embedded images).
 
-## Support
-
-[Minimal support provided via the DOGESEC community](https://community.dogesec.com/).
-
 ## License
 
 [Apache 2.0](/LICENSE).

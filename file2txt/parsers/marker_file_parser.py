@@ -8,6 +8,9 @@ from file2txt.image_processor import ImageProcessor
 from .core import BaseParser, custom_parser
 
 MARKER_URL = "https://www.datalab.to/api/v1/marker"
+MARKER_HTTP_TIMEOUT = (10, 120)
+MARKER_POLL_TIMEOUT = 600
+MARKER_POLL_INTERVAL = 2
 
 
 class MarkerAPIError(Exception):
@@ -22,23 +25,45 @@ class MarkerFileParser(BaseParser):
         return super().prepare_extractor()
 
     def extract_text(self) -> list[str]:
-        payload = {
-            "file": (self.file_path.name, self.file_path.open("rb"), self.mimetype),
-            "langs": (None, "en"),
-            "paginate": (None, True),
-            "force_ocr": (None, False),
-        }
-        data = self.make_api_request("POST", MARKER_URL, files=payload)
-        check_url = data["request_check_url"]
+        with self.file_path.open("rb") as input_file:
+            payload = {
+                "file": (self.file_path.name, input_file, self.mimetype),
+                "langs": (None, "en"),
+                "paginate": (None, True),
+                "force_ocr": (None, False),
+            }
+            data = self.make_api_request("POST", MARKER_URL, files=payload)
+
+        check_url = data.get("request_check_url")
+        deadline = time.monotonic() + MARKER_POLL_TIMEOUT
         while data.get("status") != "complete":
-            time.sleep(2)
-            data = self.make_api_request("GET", check_url)
+            if data.get("status") in {"failed", "error", "canceled", "cancelled"}:
+                raise MarkerAPIError("Marker could not complete the document conversion")
+            if not check_url:
+                raise MarkerAPIError("Marker response did not provide a status URL")
+            remaining = deadline - time.monotonic()
+            if remaining <= MARKER_POLL_INTERVAL:
+                raise MarkerAPIError("Timed out waiting for Marker conversion")
+            time.sleep(MARKER_POLL_INTERVAL)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise MarkerAPIError("Timed out waiting for Marker conversion")
+            data = self.make_api_request(
+                "GET",
+                check_url,
+                timeout=tuple(min(limit, remaining) for limit in MARKER_HTTP_TIMEOUT),
+            )
+        if data.get("success") is False:
+            raise MarkerAPIError("Marker could not complete the document conversion")
         self.parse_images(data.get("images", {}))
         return split_marker_pages(data.get("markdown", ""))
 
-    def make_api_request(self, method, url, files=None):
+    def make_api_request(self, method, url, files=None, timeout=MARKER_HTTP_TIMEOUT):
         headers = {"X-Api-Key": self.api_key}
-        resp = requests.request(method, url, files=files, headers=headers)
+        try:
+            resp = requests.request(method, url, files=files, headers=headers, timeout=timeout)
+        except requests.Timeout as exc:
+            raise MarkerAPIError(f"Marker {method} request timed out") from exc
         data = resp.json()
         if resp.status_code != 200:
             error = data.get("error") or data.get("detail") or "Unknown"

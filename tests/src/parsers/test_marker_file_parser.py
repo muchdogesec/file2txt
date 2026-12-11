@@ -56,3 +56,50 @@ def test_split_marker_pages():
     text = "one\n\n----------------\n\ntwo"
     out = marker_mod.split_marker_pages(text)
     assert out == ['one', 'two']
+
+def test_marker_poll_deadline(tmp_path, monkeypatch, fake_env):
+    path = tmp_path / "document.pdf"
+    path.touch()
+    parser = marker_mod.MarkerPdfFileParser(path, "pdf", False, None)
+    request = MagicMock(side_effect=[
+        {"request_check_url": "status-url", "status": "processing"},
+        {"status": "processing"},
+    ])
+    monkeypatch.setattr(parser, "make_api_request", request)
+    monkeypatch.setattr(marker_mod.time, "sleep", MagicMock())
+    monkeypatch.setattr(
+        marker_mod.time, "monotonic",
+        MagicMock(side_effect=[0, 0, 2, marker_mod.MARKER_POLL_TIMEOUT]),
+    )
+
+    with pytest.raises(marker_mod.MarkerAPIError, match="Timed out waiting"):
+        parser.extract_text()
+
+    assert request.call_count == 2
+    assert request.call_args_list[0].kwargs["files"]["file"][1].closed
+
+
+def test_marker_http_timeout(monkeypatch, fake_env):
+    parser = marker_mod.MarkerPdfFileParser("file.pdf", "pdf", False, None)
+    request = MagicMock(side_effect=marker_mod.requests.Timeout)
+    monkeypatch.setattr(marker_mod.requests, "request", request)
+
+    with pytest.raises(marker_mod.MarkerAPIError, match="GET request timed out"):
+        parser.make_api_request("GET", "status-url")
+
+    assert request.call_args.kwargs["timeout"] == marker_mod.MARKER_HTTP_TIMEOUT
+
+
+@pytest.mark.parametrize("reply", [
+    {"status": "failed", "request_check_url": "url"},
+    {"status": "complete", "success": False},
+])
+def test_terminal_provider_failure_does_not_poll(tmp_path, monkeypatch, fake_env, reply):
+    source = tmp_path / "input.pdf"
+    source.write_bytes(b"fixture")
+    parser = marker_mod.MarkerFileParser(source, "pdf", False, MagicMock())
+    request = MagicMock(return_value=reply)
+    monkeypatch.setattr(parser, "make_api_request", request)
+    with pytest.raises(marker_mod.MarkerAPIError, match="could not complete"):
+        parser.extract_text()
+    assert request.call_count == 1

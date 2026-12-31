@@ -1,15 +1,34 @@
 from abc import ABC
+import re
 from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 
 from file2txt.image_processor import ImageProcessor
 from .core import BaseParser, custom_parser
 import logging
-from markdownify import markdownify
+from markdownify import MarkdownConverter
 from bs4 import BeautifulSoup
 from readability.readability import Document
 
 from .core import custom_parser
+
+
+class HtmlMarkdownConverter(MarkdownConverter):
+    def escape(self, text, *context):
+        text = super().escape(text, *context)
+        if self.options.get("escape_misc"):
+            return text
+        # After HTML entities are decoded, text nodes can look like Markdown raw HTML
+        # or autolinks. Actual elements are handled by the converter's tag methods.
+        return re.sub(
+            r"(\\*)<(?=[A-Za-z0-9/!?])",
+            lambda match: "\\" * (2 * len(match[1]) + 1) + "<",
+            text,
+        )
+
+
+def markdownify(html, **options):
+    return HtmlMarkdownConverter(**options).convert(html)
 
 
 @custom_parser("html", ["html"])

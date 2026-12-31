@@ -111,3 +111,61 @@ def test_extract_text(tmp_path, parser_cls: Type[HtmlArticleFileParser], expecte
     parser.processed_image_base_url = "https://pub-99019d5e65d44129a12bd0448a6b6e64.r2.dev/image/"
     out = parser.extract_text()
     assert out == [expected_output.strip()]
+
+
+def test_escaped_text_cannot_become_markdown_markup(tmp_path):
+    from bs4 import BeautifulSoup
+    from mistune import create_markdown
+
+    path = tmp_path / "literal-text.html"
+    path.write_text(
+        "<h1>Example</h1>"
+        "<p>Names: &lt;example-name&gt; and &lt;/example-name&gt;.</p>"
+        "<p>Compare 1 &lt; 2. Read &lt;sample@example.test&gt; literally.</p>"
+        r"<p>Keep the original slashes: \&lt;example-name&gt; and \&lt;example-name&gt;.</p>"
+        "<p><strong>Bold</strong> and <em>emphasis</em>.</p>"
+        "<p><code>&lt;sample&gt;</code> and "
+        '<a href="https://example.test">https://example.test</a>.</p>'
+        "<pre>&lt;preformatted&gt;</pre>",
+        encoding="utf-8",
+    )
+    markdown, = HtmlFileParser(path, "html", False, None).extract_text()
+    html = create_markdown(escape=False)(markdown)
+    rendered = BeautifulSoup(html, "html.parser")
+    paragraphs = rendered.find_all("p")
+    assert paragraphs[0].get_text() == "Names: <example-name> and </example-name>."
+    assert paragraphs[1].get_text() == "Compare 1 < 2. Read <sample@example.test> literally."
+    assert not paragraphs[1].find("a")
+    assert rendered.h1.get_text() == "Example"
+    assert paragraphs[2].get_text() == r"Keep the original slashes: \<example-name> and \<example-name>."
+    assert paragraphs[3].strong.get_text() == "Bold"
+    assert paragraphs[3].em.get_text() == "emphasis"
+    assert paragraphs[4].code.get_text() == "<sample>"
+    assert paragraphs[4].a["href"] == "https://example.test"
+    assert rendered.pre.get_text(strip=True) == "<preformatted>"
+
+
+def test_literal_text_does_not_change_image_resolution(tmp_path):
+    path = tmp_path / "literal-with-images.html"
+    path.write_text(
+        "<p>Image &lt;label&gt;</p>"
+        '<img data-src="/saved.png" alt="Saved">'
+        '<img src="/unavailable.png" alt="Unavailable">',
+        encoding="utf-8",
+    )
+    parser = HtmlFileParser(path, "html", False, None, base_url="https://example.test/")
+    parser.processed_image_base_url = None
+    with patch(
+        "file2txt.parsers.html_file_parser.ImageProcessor._image_from_uri",
+        side_effect=[object(), OSError("unavailable")],
+    ) as load_image:
+        markdown, = parser.extract_text()
+
+    assert r"Image \<label>" in markdown
+    assert "![Saved](0_image_0.png)" in markdown
+    assert "![Unavailable](https://example.test/unavailable.png)" in markdown
+    assert [c.args[0] for c in load_image.call_args_list] == [
+        "https://example.test/saved.png",
+        "https://example.test/unavailable.png",
+    ]
+    assert list(parser.images) == ["0_image_0.png"]

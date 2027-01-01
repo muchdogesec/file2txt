@@ -47,6 +47,7 @@ class HtmlFileParser(BaseParser, ABC):
     """
 
     soup = None
+    markdown_options = {}
 
     def prepare_extractor(self):
         """
@@ -77,7 +78,7 @@ class HtmlFileParser(BaseParser, ABC):
     def extract_text_from_html(self, soup: BeautifulSoup) -> str:
         self.make_links_absolute()
         self.find_images(soup)
-        return markdownify(soup.prettify())
+        return markdownify(soup.prettify(), **self.markdown_options)
 
     def find_images(self, soup: BeautifulSoup):
         img_tags = soup.find_all("img")
@@ -100,6 +101,17 @@ class HtmlFileParser(BaseParser, ABC):
     def convert(self, processed_image_base_url=None, **kwargs) -> str:
         self.processed_image_base_url = processed_image_base_url
         return super().convert(**kwargs)
+
+
+@custom_parser("html_structured", ["html"])
+class StructuredHtmlFileParser(HtmlFileParser):
+    """Opt in to ATX headings and standalone page marker blocks."""
+
+    markdown_options = {"heading_style": "ATX"}
+
+    @staticmethod
+    def join_pages(pages: list[str]):
+        return BaseParser.join_pages(pages, separate_page_markers=True)
 
 
 @custom_parser("html_article", ["html"])

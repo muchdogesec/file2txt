@@ -198,3 +198,28 @@ def test_multiline_link_title_preserves_clickable_destination(tmp_path, line_bre
     assert contact["href"] == "https://example.test/post#contact"
     assert "title" not in contact.attrs
     assert "before continuing." in rendered.get_text()
+
+def test_structured_html_layout_is_opt_in(tmp_path):
+    from bs4 import BeautifulSoup
+    from mistune import create_markdown
+    from file2txt import convert_file
+
+    path = tmp_path / "heading-boundaries.html"
+    path.write_text(
+        '<p>Before the first heading.</p><h2>First heading</h2>'
+        '<p><a href="https://example.test/details">Read the details</a>.</p>'
+        '<h2>Second heading</h2><p>Closing article text.</p>',
+        encoding="utf-8",
+    )
+    legacy = convert_file("html", path, None, process_raw_image_urls=False, defang=False)
+    scoped = convert_file("html_structured", path, None, process_raw_image_urls=False, defang=False)
+
+    assert "First heading\n-------------" in legacy
+    assert "[comment]: <> (===START_PAGE 1===)\nBefore" in legacy
+    assert "[comment]: <> (===END_PAGE 1===)\n----------------" in legacy
+    assert scoped.startswith("[comment]: <> (===START_PAGE 1===)\n\n")
+    rendered = BeautifulSoup(create_markdown(escape=False)(scoped), "html.parser")
+    assert [h.get_text(strip=True) for h in rendered.select("h1,h2,h3")] == ["First heading", "Second heading"]
+    assert "Before the first heading." in [p.get_text(strip=True) for p in rendered.find_all("p")]
+    assert rendered.a["href"] == "https://example.test/details"
+    assert len(rendered.find_all("hr")) == 1

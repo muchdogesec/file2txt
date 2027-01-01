@@ -169,3 +169,32 @@ def test_literal_text_does_not_change_image_resolution(tmp_path):
         "https://example.test/unavailable.png",
     ]
     assert list(parser.images) == ["0_image_0.png"]
+
+
+@pytest.mark.parametrize("line_break", ["\n\n", "\r\n\t\r\n", "\r"])
+def test_multiline_link_title_preserves_clickable_destination(tmp_path, line_break):
+    from bs4 import BeautifulSoup
+    from mistune import create_markdown
+
+    path = tmp_path / "links.html"
+    path.write_text(
+        '<p>Read <a href="/archive?view=full&amp;mode=text" '
+        f'title="Original URL   {line_break}   Click to follow">'
+        '<em>the guidelines</em></a> before continuing. '
+        '<a href="#related" title="Unchanged  spacing">Related</a> '
+        '<a href="#contact">Contact</a>.</p>',
+        encoding="utf-8",
+    )
+    parser = HtmlFileParser(path, "html", False, None, base_url="https://example.test/post")
+    markdown, = parser.extract_text()
+    rendered = BeautifulSoup(create_markdown(escape=False)(markdown), "html.parser")
+    guidelines, related, contact = rendered.find_all("a")
+
+    assert guidelines["href"] == "https://example.test/archive?view=full&mode=text"
+    assert guidelines["title"] == "Original URL Click to follow"
+    assert guidelines.em.get_text() == "the guidelines"
+    assert related["href"] == "https://example.test/post#related"
+    assert related["title"] == "Unchanged  spacing"
+    assert contact["href"] == "https://example.test/post#contact"
+    assert "title" not in contact.attrs
+    assert "before continuing." in rendered.get_text()

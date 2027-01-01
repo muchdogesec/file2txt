@@ -14,6 +14,13 @@ from .core import custom_parser
 
 
 class HtmlMarkdownConverter(MarkdownConverter):
+    def convert_a(self, el, text, parent_tags):
+        title = el.get("title")
+        if title and ("\n" in title or "\r" in title):
+            # A blank line ends an inline Markdown link before its closing title.
+            el["title"] = re.sub(r"[ \t]*[\r\n][ \t\r\n]*", " ", title).strip()
+        return super().convert_a(el, text, parent_tags)
+
     def escape(self, text, *context):
         text = super().escape(text, *context)
         if self.options.get("escape_misc"):

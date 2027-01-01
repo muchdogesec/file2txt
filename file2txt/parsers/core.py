@@ -69,13 +69,15 @@ class BaseParser(ABC):
         raise NotImplementedError("please implement in subclass")
 
     @staticmethod
-    def join_pages(pages: list[str]):
+    def join_pages(pages: list[str], *, separate_page_markers=False):
         strbuf = io.StringIO()
+        marker_gap = "\n\n" if separate_page_markers else "\n"
+        separator_gap = "\n\n" if separate_page_markers else ""
         for i, page in enumerate(pages, start=1):
-            strbuf.write(f"[comment]: <> (===START_PAGE {i}===)\n")
+            strbuf.write(f"[comment]: <> (===START_PAGE {i}===){marker_gap}")
             strbuf.write(page)
-            strbuf.write(f"\n\n[comment]: <> (===END_PAGE {i}===)\n")
-            strbuf.write("-" * 16)
+            strbuf.write(f"\n\n[comment]: <> (===END_PAGE {i}===){marker_gap}")
+            strbuf.write("-" * 16 + separator_gap)
         return strbuf.getvalue()
 
     def convert(self, **kwargs) -> str:

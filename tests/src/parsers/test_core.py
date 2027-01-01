@@ -53,3 +53,15 @@ def test_plaintext_parser(tmp_path, monkeypatch):
     parser = PlaintextParser(path, "md", False, None)
     out = parser.extract_text()
     assert out == [text]
+def test_legacy_multipage_output_keeps_existing_bytes():
+    class TwoPageTextParser(BaseParser):
+        def extract_text(self):
+            return ["First page.", "Second page."]
+
+    converter = TwoPageTextParser("file.txt", "txt", False, None)
+    assert converter.convert() == (
+        "[comment]: <> (===START_PAGE 1===)\nFirst page."
+        "\n\n[comment]: <> (===END_PAGE 1===)\n----------------"
+        "[comment]: <> (===START_PAGE 2===)\nSecond page."
+        "\n\n[comment]: <> (===END_PAGE 2===)\n----------------"
+    )
